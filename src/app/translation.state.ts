@@ -4,7 +4,6 @@ import { ToastService } from './toast.service';
 import { PdfService } from './pdf.service';
 import { DbService } from './db.service';
 import { StorageService, TranslatedDoc } from './storage.service';
-import { AuthService } from './auth.service';
 import { PromptService } from './prompt.service';
 import { ImageProcessorService, ExtractedImage } from './image-processor.service';
 import { renderMarkdownToSafeHtml } from './summary-formatter.util';
@@ -44,7 +43,6 @@ export class TranslationState {
   private pdfService = inject(PdfService);
   private dbService = inject(DbService);
   private storageService = inject(StorageService);
-  private authService = inject(AuthService);
   private promptService = inject(PromptService);
   private imageProcessorService = inject(ImageProcessorService);
   private pdfLayoutService = inject(PdfLayoutService);
@@ -117,15 +115,9 @@ export class TranslationState {
     return promise;
   }
 
-  readonly GUEST_MAX_PAGES = 3;
-
-  isUnlimitedAccess = computed(() => {
-    const usesPersonalOpenAi = Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy();
-    return this.authService.isAuthenticated() || usesPersonalOpenAi;
-  });
-
   hasApiAccess = computed(() => {
-    return this.isUnlimitedAccess() || this.hasServerGeminiKey();
+    const usesPersonalOpenAi = Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy();
+    return usesPersonalOpenAi || this.hasServerGeminiKey();
   });
 
   selectedPdfPageSpan = computed(() => {
@@ -135,23 +127,10 @@ export class TranslationState {
     return end - start + 1;
   });
 
-  private promptGuestPageLimit(requestedPages?: number): void {
-    const extra = requestedPages && requestedPages > this.GUEST_MAX_PAGES
-      ? ` Tài liệu đang chọn ${requestedPages} trang.`
-      : '';
-    const msg = `Khách chưa đăng nhập chỉ được dịch tối đa ${this.GUEST_MAX_PAGES} trang.${extra} Đăng nhập hoặc tạo tài khoản miễn phí với Google để dịch không giới hạn số trang.`;
-    this.showToast('info', msg);
-    this.authService.openAuthModal(msg);
-  }
-
-  private async ensureAiAccess(errorMessage: string, requestedPages?: number): Promise<boolean> {
+  private async ensureAiAccess(errorMessage: string): Promise<boolean> {
     const usesPersonalOpenAi = Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy();
     if (usesPersonalOpenAi) {
       return true;
-    }
-    if (!this.authService.isAuthenticated() && requestedPages !== undefined && requestedPages > this.GUEST_MAX_PAGES) {
-      this.promptGuestPageLimit(requestedPages);
-      return false;
     }
     const serverReady = await this.refreshServerGeminiStatus(!this.hasServerGeminiKey());
     if (serverReady) {
@@ -928,7 +907,7 @@ ${styleContractBrief}`;
 
     if (!this.canProcess() || !this.hasSourcePayload()) return;
 
-    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.', this.selectedPdfPageSpan()))) {
+    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.'))) {
       return;
     }
 
@@ -1523,18 +1502,6 @@ ${styleContractBrief}`;
         return undefined;
       });
 
-      if (this.authService.isAuthenticated()) {
-        void this.authService.recordTranslationCompleted({
-          fileName: file?.name || 'tai_lieu_goc',
-          title: vietnameseTitle,
-          mode: currentMode,
-          model: this.selectedModel(),
-          pageCount: this.pdfTotalPages() || 1
-        }).catch(err => {
-          console.warn('Không thể đồng bộ lượt dịch lên đám mây:', err);
-        });
-      }
-
       if (newId) {
         this.activeHistoryItemId.set(newId);
         this.isLoadedFromHistory.set(true);
@@ -1708,12 +1675,6 @@ ${styleContractBrief}`;
 
   setSamplePageLimit(pages: number) {
     const requested = Math.max(1, Math.min(10, Math.round(pages)));
-    if (!this.isUnlimitedAccess() && requested > this.GUEST_MAX_PAGES) {
-      this.promptGuestPageLimit(requested);
-      this.layoutSamplePageLimit.set(this.GUEST_MAX_PAGES);
-      this.layoutProject.update(p => p ? { ...p, samplePageLimit: this.GUEST_MAX_PAGES } : null);
-      return;
-    }
     this.layoutSamplePageLimit.set(requested);
     this.layoutProject.update(p => p ? { ...p, samplePageLimit: requested } : null);
   }
@@ -1835,7 +1796,7 @@ ${styleContractBrief}`;
 
   async runIntegratedMedicalHtmlOnly() {
     if (!this.canProcess() || !this.hasSourcePayload()) return;
-    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.', this.selectedPdfPageSpan()))) {
+    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.'))) {
       return;
     }
 
@@ -1897,7 +1858,7 @@ ${styleContractBrief}`;
       const hasApiKey = usesPersonalOpenAi || await this.refreshServerGeminiStatus(!this.hasServerGeminiKey());
       if (hasApiKey) {
         this.progressMessage.set('Bước 2/7: Đang lập Bảng thuật ngữ Y Khoa & Khoa học (Glossary)...');
-        const samplePagesLimit = Math.min(this.isUnlimitedAccess() ? 5 : this.GUEST_MAX_PAGES, inventory.pageCount);
+        const samplePagesLimit = Math.min(5, inventory.pageCount);
         const sampleText = blocks
           .filter(b => b.pageNum <= samplePagesLimit)
           .map(b => `[Trang ${b.pageNum} | ${b.blockType}] ${b.sourceText}`)
@@ -1908,7 +1869,7 @@ ${styleContractBrief}`;
           this.domainProfile()
         );
       } else {
-        this.showToast('info', 'Đã hoàn tất kiểm kê PDF. Đăng nhập hoặc tạo tài khoản để tạo Glossary tự động và dịch.');
+        this.showToast('info', 'Đã hoàn tất kiểm kê PDF. Vui lòng cấu hình GEMINI_API_KEY hoặc nhập API Key cá nhân để tạo Glossary tự động và dịch.');
       }
 
       const subsetCount = inventory.fontInventory.filter(f => f.isSubset).length;
@@ -1925,13 +1886,10 @@ ${styleContractBrief}`;
         );
       }
 
-      const rawSampleLimit = this.isUnlimitedAccess()
-        ? this.layoutSamplePageLimit()
-        : Math.min(this.layoutSamplePageLimit(), this.GUEST_MAX_PAGES);
-      const sampleLimit = Math.min(rawSampleLimit, inventory.pageCount);
+      const sampleLimit = Math.min(this.layoutSamplePageLimit(), inventory.pageCount);
       const batchMode: 'sample' | 'full' = inventory.pageCount <= sampleLimit
         ? 'full'
-        : (this.isUnlimitedAccess() ? this.layoutBatchMode() : 'sample');
+        : this.layoutBatchMode();
       this.layoutBatchMode.set(batchMode);
 
       const project: LayoutTranslationProject = {
@@ -1988,7 +1946,7 @@ ${styleContractBrief}`;
   async regenerateIntegratedHtml() {
     const project = this.layoutProject();
     if (!this.hasSourcePayload() || this.isProcessing()) return;
-    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.', this.selectedPdfPageSpan()))) {
+    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.'))) {
       return;
     }
 
@@ -2066,7 +2024,7 @@ ${styleContractBrief}`;
       this.resultHtml.set(draftHtml);
 
       const shouldUseAi = this.useAiBeautifyForPdfToHtml();
-      const hasApiKey = (Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy()) || (this.selectedPdfPageSpan() <= this.GUEST_MAX_PAGES || this.authService.isAuthenticated()) && await this.refreshServerGeminiStatus(!this.hasServerGeminiKey());
+      const hasApiKey = (Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy()) || await this.refreshServerGeminiStatus(!this.hasServerGeminiKey());
 
       if (shouldUseAi && hasApiKey) {
         const aiHtml = await this.beautifyHtmlWithAiPipeline(draftHtml, docTitle, onProgress);
@@ -2141,7 +2099,7 @@ ${styleContractBrief}`;
       this.resultHtml.set(draftHtml);
 
       const shouldUseAi = this.useAiBeautifyForPdfToHtml();
-      const hasApiKey = (Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy()) || ((project.inventory.pageCount <= this.GUEST_MAX_PAGES || this.authService.isAuthenticated()) && await this.refreshServerGeminiStatus(!this.hasServerGeminiKey()));
+      const hasApiKey = (Boolean(this.userApiKey().trim()) && this.geminiService.isOpenAiCompatibleProxy()) || await this.refreshServerGeminiStatus(!this.hasServerGeminiKey());
 
       if (shouldUseAi && hasApiKey) {
         const aiHtml = await this.beautifyHtmlWithAiPipeline(draftHtml, docTitle, onProgress);
@@ -2179,7 +2137,7 @@ ${styleContractBrief}`;
     }
     if (this.isProcessing()) return;
 
-    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân để AI hoàn thiện bố cục PDF đẹp & dễ đọc nhất.', this.selectedPdfPageSpan()))) {
+    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân để AI hoàn thiện bố cục PDF đẹp & dễ đọc nhất.'))) {
       return;
     }
 
@@ -2438,8 +2396,7 @@ ${styleContractBrief}`;
       return;
     }
 
-    const targetBeautifyPages = project.processedUpToPage > 0 ? project.processedUpToPage : project.inventory.pageCount;
-    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân để AI hoàn thiện bố cục PDF.', targetBeautifyPages))) {
+    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân để AI hoàn thiện bố cục PDF.'))) {
       return;
     }
 
@@ -2708,27 +2665,15 @@ ${styleContractBrief}`;
       return;
     }
 
-    const requestedBatchMode = overrideBatchMode ?? this.layoutBatchMode();
-    if (!this.isUnlimitedAccess() && requestedBatchMode === 'full' && project.inventory.pageCount > this.GUEST_MAX_PAGES) {
-      this.promptGuestPageLimit(project.inventory.pageCount);
-      return;
-    }
-
-    const batchMode: 'sample' | 'full' = !this.isUnlimitedAccess() && project.inventory.pageCount > this.GUEST_MAX_PAGES
-      ? 'sample'
-      : requestedBatchMode;
+    const batchMode: 'sample' | 'full' = overrideBatchMode ?? this.layoutBatchMode();
     this.layoutBatchMode.set(batchMode);
     const outputMode = this.integratedOutputMode();
     const activeDomain = project.domainProfile || this.domainProfile();
-
-    const rawLimit = batchMode === 'sample'
+    const targetLimit = batchMode === 'sample'
       ? Math.min(project.samplePageLimit, project.inventory.pageCount)
       : project.inventory.pageCount;
-    const targetLimit = this.isUnlimitedAccess()
-      ? rawLimit
-      : Math.min(rawLimit, this.GUEST_MAX_PAGES);
 
-    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.', targetLimit))) {
+    if (!(await this.ensureAiAccess('Vui lòng cấu hình GEMINI_API_KEY trong Settings > Secrets hoặc nhập API Key cá nhân trước khi dịch.'))) {
       return;
     }
 

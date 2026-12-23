@@ -1650,13 +1650,6 @@ export class TranslateStudioComponent {
   }
 
   setBatchMode(mode: 'sample' | 'full') {
-    const total = this.project()?.inventory?.pageCount || this.translationState.pdfTotalPages();
-    if (mode === 'full' && !this.translationState.isUnlimitedAccess() && total > this.translationState.GUEST_MAX_PAGES) {
-      this.translationState.layoutBatchMode.set('sample');
-      this.translationState.layoutProject.update(p => p ? { ...p, batchMode: 'sample', samplePageLimit: Math.min(p.samplePageLimit, this.translationState.GUEST_MAX_PAGES) } : null);
-      this.translationState.setSamplePageLimit(Math.max(this.translationState.GUEST_MAX_PAGES + 1, Math.min(10, total)));
-      return;
-    }
     this.translationState.layoutBatchMode.set(mode);
     this.translationState.layoutProject.update(p => p ? { ...p, batchMode: mode } : null);
   }

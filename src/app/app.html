@@ -8,33 +8,14 @@
     [userApiKey]="userApiKey()"
     [userBaseUrl]="userBaseUrl()"
     [userCustomModel]="userCustomModel()"
-    [isAuthenticated]="isAuthenticated()"
-    [userDisplayName]="authDisplayName()"
-    [userPhotoUrl]="authProfile()?.photoURL || ''"
     (modelChange)="selectedModel.set($event)"
     (openApiKeyModal)="openApiKeyModal()"
     (openOpenAiKeyModal)="openOpenAiKeyModal()"
     (openClaudeKeyModal)="openClaudeKeyModal()"
-    (openAuthModal)="openAuthModal()"
     (activateTranslateSkill)="activateTranslateSkill()">
   </app-header-controls>
 
-  <main class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 py-6" [attr.inert]="showResetConfirm() || showHistoryModal() || authModalOpen() ? true : null">
-    @if (authReady() && !isUnlimitedAccess()) {
-      <div class="mb-5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="text-xs sm:text-sm text-indigo-950 leading-relaxed">
-          <span class="font-semibold">Chế độ khách (tối đa 3 trang):</span>
-          Bạn có thể dịch thử miễn phí tối đa 3 trang đầu tiên. Đăng nhập hoặc tạo tài khoản Google miễn phí để dịch <strong>không giới hạn số trang</strong>.
-        </div>
-        <button
-          type="button"
-          (click)="openAuthModal('Khách chưa đăng nhập chỉ được dịch tối đa 3 trang. Tạo tài khoản miễn phí với Google để dịch không giới hạn số trang.')"
-          class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          Đăng nhập · Dịch vô hạn
-        </button>
-      </div>
-    }
+  <main class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 py-6" [attr.inert]="showResetConfirm() || showHistoryModal() ? true : null">
     <div class="grid grid-cols-1 gap-6" [class.lg:grid-cols-[360px_minmax(0,1fr)]]="!isSidebarCollapsed()">
       
       <!-- Left Column: Controls & Upload -->
@@ -282,23 +263,6 @@
       (setRangeEnd)="onSetPdfRangeEnd($event)"
       (closeModal)="closeFilePreview()">
     </app-file-preview-modal>
-  }
-  @if (authModalOpen()) {
-    <app-auth-modal
-      [isAuthenticated]="isAuthenticated()"
-      [profile]="authProfile()"
-      [displayName]="authDisplayName()"
-      [email]="authUser()?.email || ''"
-      [reasonMessage]="authModalReason()"
-      [authError]="authError()"
-      [isSigningIn]="isSigningIn()"
-      [isSavingProfile]="isSavingProfile()"
-      [recentTranslations]="recentCloudTranslations()"
-      (signInWithGoogle)="signInWithGoogle()"
-      (signOutUser)="signOutUser()"
-      (saveDisplayName)="saveProfileDisplayName($event)"
-      (closeModal)="closeAuthModal()">
-    </app-auth-modal>
   }
 
   <!-- Toast Notifications -->

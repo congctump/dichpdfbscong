@@ -3,102 +3,10 @@ import type { Request, Response } from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { PDFDocument } from 'pdf-lib';
 
 const PORT = Number(process.env['PORT'] || 3000);
 const API_ONLY = process.env['API_ONLY'] === '1';
 const IS_VERCEL = process.env['VERCEL'] === '1' || Boolean(process.env['VERCEL_ENV']);
-const GUEST_MAX_PAGES = 3;
-const GUEST_WINDOW_MS = 10 * 60 * 1000;
-const GUEST_MAX_REQUESTS_PER_WINDOW = 40;
-const guestRateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-function checkGuestRateLimit(req: Request): boolean {
-  const key = (req.ip || req.socket.remoteAddress || 'guest').slice(0, 64);
-  const now = Date.now();
-  const entry = guestRateBuckets.get(key);
-  if (!entry || now >= entry.resetAt) {
-    guestRateBuckets.set(key, { count: 1, resetAt: now + GUEST_WINDOW_MS });
-    return true;
-  }
-  if (entry.count >= GUEST_MAX_REQUESTS_PER_WINDOW) {
-    return false;
-  }
-  entry.count += 1;
-  return true;
-}
-
-function readFirebaseProjectId(): string | undefined {
-  const fromEnv = (process.env['FIREBASE_PROJECT_ID'] || '').trim();
-  if (fromEnv) return fromEnv;
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return undefined;
-    const raw = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as { projectId?: unknown };
-    const projectId = typeof raw.projectId === 'string' ? raw.projectId.trim() : '';
-    if (!projectId || projectId === 'remixed-project-id') return undefined;
-    return projectId;
-  } catch {
-    return undefined;
-  }
-}
-
-const FIREBASE_PROJECT_ID = readFirebaseProjectId();
-const firebaseAdminApp = FIREBASE_PROJECT_ID
-  ? (getApps().length ? getApp() : initializeApp({ projectId: FIREBASE_PROJECT_ID }))
-  : null;
-
-interface CallerAuth {
-  isAuthenticated: boolean;
-  uid?: string;
-  email?: string;
-}
-
-async function resolveOptionalAuth(req: Request, res: Response): Promise<CallerAuth | null> {
-  const authHeader = req.headers.authorization || '';
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const idToken = match?.[1]?.trim() || '';
-  if (!idToken) {
-    return { isAuthenticated: false };
-  }
-
-  if (!firebaseAdminApp) {
-    res.status(503).json({
-      error: 'Máy chủ chưa được cấu hình Firebase Authentication.'
-    });
-    return null;
-  }
-
-  try {
-    const decoded = await getAuth(firebaseAdminApp).verifyIdToken(idToken);
-    if (!decoded.email_verified) {
-      res.status(403).json({
-        error: 'Email của tài khoản chưa được xác minh. Vui lòng sử dụng tài khoản Google đã xác minh.'
-      });
-      return null;
-    }
-    return { isAuthenticated: true, uid: decoded.uid, email: decoded.email };
-  } catch {
-    res.status(401).json({
-      error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
-    });
-    return null;
-  }
-}
-
-async function verifyRequestAuth(req: Request, res: Response): Promise<{ uid: string; email?: string } | null> {
-  const caller = await resolveOptionalAuth(req, res);
-  if (!caller) return null;
-  if (!caller.isAuthenticated || !caller.uid) {
-    res.status(401).json({
-      error: 'Vui lòng đăng nhập hoặc tạo tài khoản để sử dụng tính năng này.'
-    });
-    return null;
-  }
-  return { uid: caller.uid, email: caller.email };
-}
 
 const ALLOWED_MULTIMODAL_MIME_TYPES = new Set([
   'application/pdf',
@@ -239,15 +147,11 @@ app.use(express.json({ limit: '100mb' }));
 app.get('/api/gemini/status', (_req: Request, res: Response) => {
   res.json({
     configured: Boolean(getGeminiApiKey()),
-    authRequired: false,
-    guestMaxPages: GUEST_MAX_PAGES
+    authRequired: false
   });
 });
 
-app.post('/api/gemini/test', async (req: Request, res: Response) => {
-  const caller = await verifyRequestAuth(req, res);
-  if (!caller) return;
-
+app.post('/api/gemini/test', async (_req: Request, res: Response) => {
   const startTime = Date.now();
   try {
     const ai = createAiClient();
@@ -272,8 +176,6 @@ app.post('/api/gemini/test', async (req: Request, res: Response) => {
 });
 
 app.post('/api/gemini/count-tokens', async (req: Request, res: Response) => {
-  const caller = await verifyRequestAuth(req, res);
-  if (!caller) return;
 
   const body = req.body as { data?: unknown; mimeType?: unknown };
   const rawData = typeof body?.data === 'string' ? body.data : '';
@@ -305,11 +207,6 @@ app.post('/api/gemini/count-tokens', async (req: Request, res: Response) => {
 });
 
 app.post('/api/gemini/generate', async (req: Request, res: Response) => {
-  const caller = await resolveOptionalAuth(req, res);
-  if (!caller) return;
-
-  const isGuest = !caller.isAuthenticated;
-
   const body = req.body as {
     model?: unknown;
     systemInstruction?: unknown;
@@ -320,38 +217,11 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
     checkIncompleteHtml?: unknown;
     continuationInstruction?: unknown;
     uploadedAsFileIfLarge?: unknown;
-    pageNumber?: unknown;
-    pageCount?: unknown;
   };
 
   if (!body || typeof body !== 'object') {
     res.status(400).json({ error: 'Yêu cầu không hợp lệ.' });
     return;
-  }
-
-  if (isGuest) {
-    if (!checkGuestRateLimit(req)) {
-      res.status(429).json({
-        code: 'AUTH_REQUIRED_RATE_LIMIT',
-        error: 'Bạn đã đạt giới hạn lượt thử của chế độ khách. Vui lòng đăng nhập hoặc tạo tài khoản miễn phí để dịch không giới hạn.'
-      });
-      return;
-    }
-
-    const reqPageNum = typeof body.pageNumber === 'number' && Number.isFinite(body.pageNumber)
-      ? Math.floor(body.pageNumber)
-      : undefined;
-    const reqPageCount = typeof body.pageCount === 'number' && Number.isFinite(body.pageCount)
-      ? Math.floor(body.pageCount)
-      : undefined;
-
-    if ((reqPageNum !== undefined && reqPageNum > GUEST_MAX_PAGES) || (reqPageCount !== undefined && reqPageCount > GUEST_MAX_PAGES)) {
-      res.status(401).json({
-        code: 'AUTH_REQUIRED_PAGE_LIMIT',
-        error: `Khách chưa đăng nhập chỉ được dịch tối đa ${GUEST_MAX_PAGES} trang. Vui lòng đăng nhập hoặc tạo tài khoản miễn phí để dịch không giới hạn số trang.`
-      });
-      return;
-    }
   }
 
   const rawParts = Array.isArray(body.parts) ? (body.parts as IncomingInputPart[]) : [];
@@ -369,9 +239,7 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
   const maxRoundsRaw = typeof body.maxRounds === 'number' && Number.isFinite(body.maxRounds)
     ? Math.floor(body.maxRounds)
     : 1;
-  const maxRounds = isGuest
-    ? Math.max(1, Math.min(2, maxRoundsRaw))
-    : Math.max(1, Math.min(8, maxRoundsRaw));
+  const maxRounds = Math.max(1, Math.min(8, maxRoundsRaw));
   const continuationInstruction = typeof body.continuationInstruction === 'string'
     ? body.continuationInstruction
     : 'Hãy viết tiếp chính xác từ vị trí bị dừng cho đến hết toàn bộ tài liệu gốc. KHÔNG lặp lại phần đã viết.';
@@ -412,25 +280,6 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
       } else if (mime.startsWith('image/')) {
         contentBlocks.push({ type: 'image', mime_type: mime, data: cleanData });
       } else {
-        if (isGuest && mime === 'application/pdf') {
-          let pageCount = 0;
-          try {
-            const pdfDoc = await PDFDocument.load(Buffer.from(cleanData, 'base64'), {
-              ignoreEncryption: true
-            });
-            pageCount = pdfDoc.getPageCount();
-          } catch {
-            res.status(400).json({ error: 'Tệp PDF không hợp lệ hoặc không thể đọc số trang.' });
-            return;
-          }
-          if (pageCount > GUEST_MAX_PAGES) {
-            res.status(401).json({
-              code: 'AUTH_REQUIRED_PAGE_LIMIT',
-              error: `Khách chưa đăng nhập chỉ được dịch tối đa ${GUEST_MAX_PAGES} trang. Tệp hiện có ${pageCount} trang — vui lòng đăng nhập hoặc tạo tài khoản miễn phí để dịch không giới hạn số trang.`
-            });
-            return;
-          }
-        }
         contentBlocks.push({ type: 'document', mime_type: mime, data: cleanData });
       }
     }

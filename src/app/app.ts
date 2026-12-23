@@ -18,15 +18,13 @@ import { AppsModalComponent } from './apps-modal.component';
 import { FilePreviewModalComponent } from './file-preview-modal.component';
 import { TranslateStudioComponent } from './translate-studio.component';
 import { TranslationState, TranslationMode } from './translation.state';
-import { AuthService } from './auth.service';
-import { AuthModalComponent } from './auth-modal.component';
 import { IntegratedOutputMode } from './pdf-layout.types';
 export type { TranslationMode } from './translation.state';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, LucideAngularModule, SettingsModalComponent, ApiKeyModalComponent, AuthModalComponent, ToastsComponent, ResetConfirmModalComponent, HeaderControlsComponent, UploadZoneComponent, ConfigSectionComponent, ResultSectionComponent, HistoryModalComponent, RemixModalComponent, AppsModalComponent, FilePreviewModalComponent, TranslateStudioComponent],
+  imports: [CommonModule, ReactiveFormsModule, FormsModule, LucideAngularModule, SettingsModalComponent, ApiKeyModalComponent, ToastsComponent, ResetConfirmModalComponent, HeaderControlsComponent, UploadZoneComponent, ConfigSectionComponent, ResultSectionComponent, HistoryModalComponent, RemixModalComponent, AppsModalComponent, FilePreviewModalComponent, TranslateStudioComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,53 +36,6 @@ export class App {
   private destroyRef = inject(DestroyRef);
   private toastService = inject(ToastService);
   private translationState = inject(TranslationState);
-  private authService = inject(AuthService);
-
-  // Auth state
-  authUser = this.authService.user;
-  authReady = this.authService.authReady;
-  isAuthenticated = this.authService.isAuthenticated;
-  authProfile = this.authService.profile;
-  authDisplayName = this.authService.displayName;
-  authModalOpen = this.authService.authModalOpen;
-  authModalReason = this.authService.authModalReason;
-  authError = this.authService.authError;
-  isSigningIn = this.authService.isSigningIn;
-  isSavingProfile = this.authService.isSavingProfile;
-  recentCloudTranslations = this.authService.recentTranslations;
-
-  openAuthModal(reason?: string) {
-    this.authService.openAuthModal(reason);
-  }
-
-  closeAuthModal() {
-    this.authService.closeAuthModal();
-  }
-
-  async signInWithGoogle() {
-    const ok = await this.authService.signInWithGoogle();
-    if (ok) {
-      this.toastService.show('success', 'Đăng nhập thành công! Bạn đã có thể sử dụng đầy đủ tính năng dịch AI.');
-      this.authService.closeAuthModal();
-    }
-  }
-
-  async signOutUser() {
-    await this.authService.logOut();
-    this.toastService.show('info', 'Đã đăng xuất khỏi tài khoản.');
-    this.authService.closeAuthModal();
-  }
-
-  async saveProfileDisplayName(name: string) {
-    try {
-      const ok = await this.authService.updateDisplayName(name);
-      if (ok) {
-        this.toastService.show('success', 'Đã cập nhật tên hiển thị.');
-      }
-    } catch {
-      this.toastService.show('error', 'Không thể lưu tên hiển thị lúc này.');
-    }
-  }
 
   // Icons
   readonly UploadCloud = UploadCloud;
@@ -169,7 +120,6 @@ export class App {
   userApiKey = this.translationState.userApiKey;
   userBaseUrl = this.translationState.userBaseUrl;
   userCustomModel = this.translationState.userCustomModel;
-  isUnlimitedAccess = this.translationState.isUnlimitedAccess;
   effectiveFileName = this.translationState.effectiveFileName;
   historyItems = this.translationState.historyItems;
   activeHistoryItemId = this.translationState.activeHistoryItemId;

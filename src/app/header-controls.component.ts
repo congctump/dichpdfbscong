@@ -1,6 +1,6 @@
 import { Component, ChangeDetectionStrategy, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { LucideAngularModule, FileText, User, Zap, Key, UserPlus } from 'lucide-angular';
+import { LucideAngularModule, FileText, User, Zap, Key } from 'lucide-angular';
 import { SearchBarComponent } from './search-bar.component';
 
 @Component({
@@ -148,29 +148,6 @@ import { SearchBarComponent } from './search-bar.component';
         
         <div class="flex items-center gap-2.5">
           <app-search-bar [isProcessing]="isProcessing" (activateTranslateSkill)="activateTranslateSkill.emit()"></app-search-bar>
-          <button
-            type="button"
-            (click)="openAuthModal.emit()"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-            [ngClass]="isAuthenticated
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-              : 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700 shadow-xs'"
-            [title]="isAuthenticated ? 'Xem tài khoản của bạn' : 'Đăng nhập hoặc tạo tài khoản miễn phí'"
-          >
-            @if (isAuthenticated && userPhotoUrl) {
-              <img
-                [src]="userPhotoUrl"
-                [alt]="userDisplayName || 'Tài khoản'"
-                class="w-4 h-4 rounded-full object-cover shrink-0"
-                referrerpolicy="no-referrer"
-              />
-            } @else {
-              <lucide-icon [img]="isAuthenticated ? User : UserPlus" class="w-3.5 h-3.5" aria-hidden="true"></lucide-icon>
-            }
-            <span class="max-w-[120px] truncate">
-              {{ isAuthenticated ? (userDisplayName || 'Tài khoản') : 'Đăng nhập' }}
-            </span>
-          </button>
         </div>
       </div>
     </header>
@@ -181,7 +158,6 @@ export class HeaderControlsComponent {
   readonly User = User;
   readonly Zap = Zap;
   readonly Key = Key;
-  readonly UserPlus = UserPlus;
 
   @Input() isProcessing = false;
   @Input() selectedModel: 'gemini-3.6-flash-high' | 'gemini-pro-latest' | 'gemini-flash-latest' = 'gemini-3.6-flash-high';
@@ -189,16 +165,12 @@ export class HeaderControlsComponent {
   @Input() userApiKey = '';
   @Input() userBaseUrl = '';
   @Input() userCustomModel = '';
-  @Input() isAuthenticated = false;
-  @Input() userDisplayName = '';
-  @Input() userPhotoUrl = '';
   
   @Output() modelChange = new EventEmitter<'gemini-3.6-flash-high' | 'gemini-pro-latest' | 'gemini-flash-latest'>();
   @Output() openApiKeyModal = new EventEmitter<void>();
   @Output() openOpenAiKeyModal = new EventEmitter<void>();
   @Output() openClaudeKeyModal = new EventEmitter<void>();
   @Output() activateTranslateSkill = new EventEmitter<void>();
-  @Output() openAuthModal = new EventEmitter<void>();
 
   isOpenAiActive(): boolean {
     if (!this.hasUserApiKey) return false;

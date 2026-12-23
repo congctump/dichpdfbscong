@@ -1,6 +1,5 @@
 import { Injectable, inject } from '@angular/core';
 import { PdfService } from './pdf.service';
-import { AuthService } from './auth.service';
 import { extractTextFromHtml } from './summary-formatter.util';
 import { GlossaryEntry, OcrDetectedBlock, SemanticBlockType, TextAlignment } from './pdf-layout.types';
 
@@ -100,7 +99,6 @@ export function splitLargeHtmlForTranslation(
 })
 export class GeminiService {
   private pdfService = inject(PdfService);
-  private authService = inject(AuthService, { optional: true });
 
   private readonly MODEL_NAME_PRO = 'gemini-pro-latest';
   private readonly MODEL_NAME_FLASH = 'gemini-flash-latest';
@@ -246,17 +244,9 @@ export class GeminiService {
     pageNumber?: number;
     pageCount?: number;
   }): Promise<string> {
-    const idToken = await this.authService?.getIdToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json'
-    };
-    if (idToken) {
-      headers['Authorization'] = `Bearer ${idToken}`;
-    }
-
     const response = await fetch('/api/gemini/generate', {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
 
@@ -269,10 +259,6 @@ export class GeminiService {
         throw new Error(`Lỗi máy chủ Gemini (HTTP ${response.status}): ${rawText.slice(0, 200)}`);
       }
       return rawText;
-    }
-
-    if (response.status === 401 || parsed.code === 'AUTH_REQUIRED_PAGE_LIMIT' || parsed.code === 'AUTH_REQUIRED_RATE_LIMIT') {
-      this.authService?.openAuthModal(parsed.error || 'Vui lòng đăng nhập hoặc tạo tài khoản để dịch không giới hạn số trang.');
     }
 
     if (!response.ok) {
@@ -310,17 +296,11 @@ export class GeminiService {
       return estimateFallback();
     }
 
-    const idToken = await this.authService?.getIdToken();
-    if (!idToken) {
-      return estimateFallback();
-    }
-
     try {
       const response = await fetch('/api/gemini/count-tokens', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${idToken}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({ data: fileData, mimeType })
       });
@@ -490,17 +470,8 @@ export class GeminiService {
     } else {
       // Google Gemini runs server-side using process.env.GEMINI_API_KEY
       try {
-        const idToken = await this.authService?.getIdToken();
-        if (!idToken) {
-          this.authService?.openAuthModal('Vui lòng đăng nhập hoặc tạo tài khoản để kiểm tra kết nối máy chủ Gemini.');
-          return {
-            success: false,
-            message: 'Vui lòng đăng nhập hoặc tạo tài khoản để kiểm tra kết nối Gemini.'
-          };
-        }
         const response = await fetch('/api/gemini/test', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${idToken}` }
+          method: 'POST'
         });
         const data = (await response.json()) as { success?: boolean; message?: string; error?: string };
         return {
