@@ -24,7 +24,10 @@ const VALID_MODELS = new Set([
 ]);
 
 function getGeminiApiKey(): string {
-  return (process.env['GEMINI_API_KEY'] || '').trim();
+  return (process.env['GEMINI_API_KEY'] || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
 }
 
 function createAiClient(): GoogleGenAI {

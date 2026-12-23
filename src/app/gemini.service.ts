@@ -274,9 +274,14 @@ export class GeminiService {
 
   async checkServerGeminiConfigured(): Promise<boolean> {
     try {
-      const response = await fetch('/api/gemini/status', { method: 'GET' });
+      const response = await fetch('/api/gemini/status', {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' }
+      });
       if (!response.ok) return false;
-      const data = (await response.json()) as { configured?: boolean };
+      const rawText = await response.text();
+      if (!rawText || /^\s*</.test(rawText)) return false;
+      const data = JSON.parse(rawText) as { configured?: boolean };
       return Boolean(data.configured);
     } catch {
       return false;
@@ -371,7 +376,16 @@ export class GeminiService {
           }
           return { success: false, message: `Lỗi kết nối Claude [${targetModel}]: ${msg}` };
         }
-        const data = await response.json();
+        const rawClaude = await response.text();
+        let data: { content?: { type?: string; text?: string }[] } = {};
+        try {
+          data = JSON.parse(rawClaude) as { content?: { type?: string; text?: string }[] };
+        } catch {
+          return {
+            success: false,
+            message: `Endpoint Claude trả về dữ liệu không phải JSON (HTTP ${response.status}). Vui lòng kiểm tra lại Base URL (${targetUrl}).`
+          };
+        }
         const replyBlock = Array.isArray(data.content)
           ? data.content.find((b: { type?: string; text?: string }) => b.type === 'text')
           : null;
@@ -447,7 +461,16 @@ export class GeminiService {
           return { success: false, message: `Lỗi kết nối [${targetModel}]: ${msg}` };
         }
 
-        const data = await response.json();
+        const rawOpenAi = await response.text();
+        let data: { choices?: { message?: { content?: string; reasoning_content?: string } }[] } = {};
+        try {
+          data = JSON.parse(rawOpenAi) as { choices?: { message?: { content?: string; reasoning_content?: string } }[] };
+        } catch {
+          return {
+            success: false,
+            message: `Endpoint trả về dữ liệu không phải JSON (HTTP ${response.status}). Vui lòng kiểm tra lại Base URL (${targetUrl}).`
+          };
+        }
         const reply = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || 'OK';
         
         let providerName = 'OpenAI-Compatible';
@@ -471,9 +494,29 @@ export class GeminiService {
       // Google Gemini runs server-side using process.env.GEMINI_API_KEY
       try {
         const response = await fetch('/api/gemini/test', {
-          method: 'POST'
+          method: 'POST',
+          headers: { 'Accept': 'application/json' }
         });
-        const data = (await response.json()) as { success?: boolean; message?: string; error?: string };
+        const rawText = await response.text();
+        const trimmed = rawText.trim();
+        let data: { success?: boolean; message?: string; error?: string } | null = null;
+        if (trimmed && !trimmed.startsWith('<')) {
+          try {
+            data = JSON.parse(trimmed) as { success?: boolean; message?: string; error?: string };
+          } catch {
+            data = null;
+          }
+        }
+        if (!data) {
+          const looksLikeHtml = trimmed.startsWith('<') || /<!doctype|<html/i.test(trimmed.slice(0, 200));
+          const detail = looksLikeHtml
+            ? `máy chủ trả về trang HTML thay vì API JSON (HTTP ${response.status})`
+            : `phản hồi không đúng định dạng JSON (HTTP ${response.status})`;
+          return {
+            success: false,
+            message: `Không gọi được API máy chủ /api/gemini/test (${detail}). Nếu đang chạy trên Vercel, hãy đảm bảo đã deploy bản có thư mục api/ + vercel.json và đã thêm GEMINI_API_KEY trong Environment Variables, sau đó Redeploy.`
+          };
+        }
         return {
           success: Boolean(data.success),
           message: data.message || data.error || (data.success
@@ -482,6 +525,12 @@ export class GeminiService {
         };
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (/did not match the expected pattern/i.test(msg)) {
+          return {
+            success: false,
+            message: 'Phản hồi từ /api/gemini/test không đúng định dạng JSON (thường gặp khi host/Vercel chưa chạy route API hoặc chưa thêm GEMINI_API_KEY).'
+          };
+        }
         return {
           success: false,
           message: `Lỗi kết nối Google Gemini API: ${msg}`
