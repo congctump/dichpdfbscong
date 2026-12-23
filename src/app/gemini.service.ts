@@ -32,6 +32,39 @@ export function decodeBase64ToUtf8(base64: string): string {
   return new TextDecoder('utf-8').decode(bytes);
 }
 
+function formatErrorValue(value: unknown, depth = 0): string {
+  if (depth > 3 || value === null || value === undefined) return '';
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '[object Object]' ? '' : trimmed;
+  }
+  if (value instanceof Error) {
+    return formatErrorValue(value.message, depth + 1) || value.name || '';
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const code = obj['code'] ?? obj['statusCode'] ?? obj['status'];
+    const msg =
+      formatErrorValue(obj['message'], depth + 1) ||
+      formatErrorValue(obj['error'], depth + 1) ||
+      formatErrorValue(obj['detail'], depth + 1) ||
+      formatErrorValue(obj['statusText'], depth + 1);
+    if (msg) {
+      if (code !== undefined && code !== null && String(code) && !msg.includes(String(code))) {
+        return `[${String(code)}] ${msg}`;
+      }
+      return msg;
+    }
+    try {
+      const json = JSON.stringify(obj);
+      if (json && json !== '{}') return json.slice(0, 400);
+    } catch {
+      return '';
+    }
+  }
+  return String(value);
+}
+
 export function splitLargeHtmlForTranslation(
   html: string,
   maxChunkChars = 28000
@@ -251,9 +284,9 @@ export class GeminiService {
     });
 
     const rawText = await response.text();
-    let parsed: { text?: string; error?: string; code?: string } = {};
+    let parsed: { text?: string; error?: unknown; message?: unknown; code?: unknown } = {};
     try {
-      parsed = JSON.parse(rawText) as { text?: string; error?: string; code?: string };
+      parsed = JSON.parse(rawText) as { text?: string; error?: unknown; message?: unknown; code?: unknown };
     } catch {
       if (!response.ok) {
         throw new Error(`Lỗi máy chủ Gemini (HTTP ${response.status}): ${rawText.slice(0, 200)}`);
@@ -262,7 +295,8 @@ export class GeminiService {
     }
 
     if (!response.ok) {
-      throw new Error(parsed.error || `Lỗi máy chủ Gemini (HTTP ${response.status}).`);
+      const errDetail = formatErrorValue(parsed.error) || formatErrorValue(parsed.message);
+      throw new Error(errDetail || `Lỗi máy chủ Gemini (HTTP ${response.status}).`);
     }
 
     if (typeof parsed.text !== 'string') {
@@ -499,10 +533,10 @@ export class GeminiService {
         });
         const rawText = await response.text();
         const trimmed = rawText.trim();
-        let data: { success?: boolean; message?: string; error?: string } | null = null;
+        let data: { success?: boolean; message?: unknown; error?: unknown } | null = null;
         if (trimmed && !trimmed.startsWith('<')) {
           try {
-            data = JSON.parse(trimmed) as { success?: boolean; message?: string; error?: string };
+            data = JSON.parse(trimmed) as { success?: boolean; message?: unknown; error?: unknown };
           } catch {
             data = null;
           }
@@ -517,14 +551,29 @@ export class GeminiService {
             message: `Không gọi được API máy chủ /api/gemini/test (${detail}). Nếu đang chạy trên Vercel, hãy đảm bảo đã deploy bản có thư mục api/ + vercel.json và đã thêm GEMINI_API_KEY trong Environment Variables, sau đó Redeploy.`
           };
         }
+        const ok = response.ok && Boolean(data.success);
+        const extractedMsg = formatErrorValue(data.message) || formatErrorValue(data.error);
+        if (!ok) {
+          const statusPrefix = !response.ok && (!extractedMsg || !extractedMsg.includes(String(response.status)))
+            ? `HTTP ${response.status} — `
+            : '';
+          const vercelHint = /FUNCTION_INVOCATION_FAILED|invocation failed|server error has occurred/i.test(extractedMsg)
+            ? ' (Hãy kiểm tra tab Logs trên Vercel để xem chi tiết lỗi serverless function và đảm bảo đã cấu hình GEMINI_API_KEY rồi Redeploy.)'
+            : '';
+          const finalMsg = extractedMsg
+            ? `${statusPrefix}${extractedMsg}${vercelHint}`
+            : `HTTP ${response.status} — Không thể kết nối tới máy chủ Gemini API.`;
+          return {
+            success: false,
+            message: finalMsg.startsWith('Lỗi kết nối') ? finalMsg : `Lỗi kết nối Google Gemini API: ${finalMsg}`
+          };
+        }
         return {
-          success: Boolean(data.success),
-          message: data.message || data.error || (data.success
-            ? 'Kết nối thành công tới Google Gemini API!'
-            : 'Không thể kết nối tới máy chủ Gemini API.')
+          success: true,
+          message: extractedMsg || 'Kết nối thành công tới Google Gemini API!'
         };
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = formatErrorValue(err) || String(err);
         if (/did not match the expected pattern/i.test(msg)) {
           return {
             success: false,

@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
-import path from 'node:path';
-import fs from 'node:fs';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 
 const PORT = Number(process.env['PORT'] || 3000);
@@ -114,8 +114,54 @@ function mergeContinuationHtml(existingHtml: string, continuationChunk: string):
   return `${base}\n${chunk}`;
 }
 
+function extractErrorMessage(err: unknown, depth = 0): string {
+  if (depth > 3 || err === null || err === undefined) return '';
+  if (typeof err === 'string') {
+    const trimmed = err.trim();
+    return trimmed === '[object Object]' ? '' : trimmed;
+  }
+  if (err instanceof Error) {
+    const msg = extractErrorMessage(err.message, depth + 1);
+    const errWithMeta = err as Error & { status?: unknown; statusCode?: unknown; code?: unknown; error?: unknown; cause?: unknown };
+    const meta = errWithMeta.status ?? errWithMeta.statusCode ?? errWithMeta.code;
+    const nested = extractErrorMessage(errWithMeta.error, depth + 1) || extractErrorMessage(errWithMeta.cause, depth + 1);
+    const core = msg || nested;
+    if (core) {
+      if (meta !== undefined && meta !== null && String(meta) && !core.includes(String(meta))) {
+        return `[${String(meta)}] ${core}`;
+      }
+      return core;
+    }
+    return err.name || '';
+  }
+  if (typeof err === 'object') {
+    const obj = err as Record<string, unknown>;
+    const code = obj['code'] ?? obj['statusCode'] ?? obj['status'];
+    const msg =
+      extractErrorMessage(obj['message'], depth + 1) ||
+      extractErrorMessage(obj['error'], depth + 1) ||
+      extractErrorMessage(obj['detail'], depth + 1) ||
+      extractErrorMessage(obj['statusText'], depth + 1);
+    if (msg) {
+      if (code !== undefined && code !== null && String(code) && !msg.includes(String(code))) {
+        return `[${String(code)}] ${msg}`;
+      }
+      return msg;
+    }
+    try {
+      const json = JSON.stringify(obj);
+      if (json && json !== '{}') {
+        return json.slice(0, 400);
+      }
+    } catch {
+      return '';
+    }
+  }
+  return String(err);
+}
+
 function getErrorStatusAndMessage(err: unknown): { status: number; message: string } {
-  const rawMessage = err instanceof Error ? err.message : String(err || 'Lỗi không xác định từ máy chủ Gemini.');
+  const rawMessage = extractErrorMessage(err) || 'Lỗi không xác định từ máy chủ Gemini.';
   if (/GEMINI_API_KEY|API_KEY_INVALID|API key not valid/i.test(rawMessage)) {
     return { status: 400, message: rawMessage };
   }
@@ -173,6 +219,7 @@ app.post('/api/gemini/test', async (_req: Request, res: Response) => {
     const { message } = getErrorStatusAndMessage(err);
     res.status(200).json({
       success: false,
+      error: message,
       message: `Lỗi kết nối Google Gemini API: ${message}`
     });
   }
@@ -362,6 +409,19 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
     const { status, message } = getErrorStatusAndMessage(err);
     res.status(status).json({ error: message });
   }
+});
+
+app.use((err: unknown, req: Request, res: Response, next: (e?: unknown) => void) => {
+  if (req.path.startsWith('/api/')) {
+    const { status, message } = getErrorStatusAndMessage(err);
+    res.status(status).json({
+      success: false,
+      error: message,
+      message: `Lỗi máy chủ API (HTTP ${status}): ${message}`
+    });
+    return;
+  }
+  next(err);
 });
 
 if (!API_ONLY && !IS_VERCEL) {
