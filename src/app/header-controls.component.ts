@@ -10,38 +10,40 @@ import { SearchBarComponent } from './search-bar.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="bg-white border-b border-slate-200 relative z-40">
-      <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 py-3 md:h-16 md:py-0 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-0">
-        <div class="flex items-center gap-4">
+      <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 py-3 md:min-h-16 md:py-2 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
+        <div class="flex flex-wrap items-center gap-3 sm:gap-4">
           <!-- Logo and Title -->
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2.5">
             <div class="bg-indigo-600 text-white p-1.5 rounded-lg shrink-0">
               <lucide-icon [img]="FileText" class="w-5 h-5" aria-hidden="true"></lucide-icon>
             </div>
-            <div class="hidden sm:block">
-              <h1 class="text-xl font-bold font-display tracking-tight text-slate-900 leading-tight">
+            <div>
+              <h1 class="text-lg sm:text-xl font-bold font-display tracking-tight text-slate-900 leading-tight">
                 PDF silaTranslator
               </h1>
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
+              <div class="flex flex-wrap items-center gap-1.5 mt-1">
                 <button 
                   type="button"
                   [disabled]="isProcessing"
                   (click)="onOpenApiKeyModal()"
                   title="{{ isProcessing ? 'Không thể cấu hình khi đang xử lý' : (hasUserApiKey ? 'Sửa API Key & Endpoint của bạn' : 'Cấu hình API Key của bạn') }}"
-                  class="flex items-center gap-1 text-[11px] font-medium transition-colors focus:outline-none text-left"
+                  class="flex items-center gap-1 text-[11px] font-medium transition-colors focus:outline-none text-left whitespace-nowrap"
                   [class.cursor-not-allowed]="isProcessing"
                   [class.cursor-pointer]="!isProcessing"
-                  [ngClass]="hasUserApiKey ? 'text-emerald-600 hover:text-emerald-700' : (isProcessing ? 'text-slate-400' : 'text-slate-500 hover:text-indigo-600 underline decoration-slate-300 hover:decoration-indigo-600 underline-offset-2')"
+                  [ngClass]="hasUserApiKey ? (isClaudeActive() ? 'text-amber-700 hover:text-amber-800' : 'text-emerald-600 hover:text-emerald-700') : (isProcessing ? 'text-slate-400' : 'text-slate-600 hover:text-indigo-600 underline decoration-slate-300 hover:decoration-indigo-600 underline-offset-2')"
                 >
-                  <lucide-icon [img]="Key" class="w-3 h-3"></lucide-icon>
+                  <lucide-icon [img]="Key" class="w-3 h-3 shrink-0"></lucide-icon>
                   <span>
                     @if (hasUserApiKey) {
-                      @if (isOpenAiActive()) {
+                      @if (isClaudeActive()) {
+                        Claude · {{ userCustomModel || 'claude-sonnet-4-5' }}
+                      } @else if (isOpenAiActive()) {
                         ChatGPT · {{ userCustomModel || 'gpt-4o-mini' }}
                       } @else {
                         {{ userBaseUrl ? 'Key cá nhân (' + getDomain(userBaseUrl) + ')' : 'Đang dùng key của bạn' }}
                       }
                     } @else {
-                      Nhập (cấu hình) API Key
+                      Cấu hình API Key
                     }
                   </span>
                 </button>
@@ -51,12 +53,26 @@ import { SearchBarComponent } from './search-bar.component';
                     [disabled]="isProcessing"
                     (click)="onOpenOpenAiKeyModal()"
                     title="Thêm API Key ChatGPT từ https://platform.openai.com/"
-                    class="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline decoration-emerald-400 underline-offset-2 transition-colors focus:outline-none"
+                    class="px-1.5 py-0.5 rounded border border-emerald-200 bg-emerald-50 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 transition-colors focus:outline-none whitespace-nowrap"
                     [class.cursor-not-allowed]="isProcessing"
                     [class.cursor-pointer]="!isProcessing"
                     [class.opacity-50]="isProcessing"
                   >
                     + API ChatGPT
+                  </button>
+                }
+                @if (!isClaudeActive()) {
+                  <button
+                    type="button"
+                    [disabled]="isProcessing"
+                    (click)="onOpenClaudeKeyModal()"
+                    title="Thêm API Key Claude bên thứ 3 (Anthropic, OpenRouter, OneAPI, NewAPI hoặc proxy)"
+                    class="px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 hover:text-amber-900 transition-colors focus:outline-none whitespace-nowrap"
+                    [class.cursor-not-allowed]="isProcessing"
+                    [class.cursor-pointer]="!isProcessing"
+                    [class.opacity-50]="isProcessing"
+                  >
+                    + API Claude
                   </button>
                 }
               </div>
@@ -170,6 +186,7 @@ export class HeaderControlsComponent {
   @Input() isProcessing = false;
   @Input() selectedModel: 'gemini-3.6-flash-high' | 'gemini-pro-latest' | 'gemini-flash-latest' = 'gemini-3.6-flash-high';
   @Input() hasUserApiKey = false;
+  @Input() userApiKey = '';
   @Input() userBaseUrl = '';
   @Input() userCustomModel = '';
   @Input() isAuthenticated = false;
@@ -179,12 +196,21 @@ export class HeaderControlsComponent {
   @Output() modelChange = new EventEmitter<'gemini-3.6-flash-high' | 'gemini-pro-latest' | 'gemini-flash-latest'>();
   @Output() openApiKeyModal = new EventEmitter<void>();
   @Output() openOpenAiKeyModal = new EventEmitter<void>();
+  @Output() openClaudeKeyModal = new EventEmitter<void>();
   @Output() activateTranslateSkill = new EventEmitter<void>();
   @Output() openAuthModal = new EventEmitter<void>();
 
   isOpenAiActive(): boolean {
     if (!this.hasUserApiKey) return false;
     return (this.userBaseUrl || '').toLowerCase().includes('openai.com');
+  }
+
+  isClaudeActive(): boolean {
+    if (!this.hasUserApiKey) return false;
+    const url = (this.userBaseUrl || '').toLowerCase();
+    const model = (this.userCustomModel || '').toLowerCase();
+    const key = (this.userApiKey || '').trim();
+    return url.includes('anthropic') || url.includes('/messages') || key.startsWith('sk-ant-') || model.includes('claude');
   }
 
   getDomain(url: string): string {
@@ -206,5 +232,9 @@ export class HeaderControlsComponent {
 
   onOpenOpenAiKeyModal() {
     this.openOpenAiKeyModal.emit();
+  }
+
+  onOpenClaudeKeyModal() {
+    this.openClaudeKeyModal.emit();
   }
 }

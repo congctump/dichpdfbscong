@@ -139,6 +139,8 @@ export class GeminiService {
       return false;
     }
     return cleanUrl.includes('/v1') ||
+           cleanUrl.includes('/messages') ||
+           cleanUrl.includes('anthropic') ||
            cleanUrl.includes('openai') ||
            cleanUrl.includes('deepseek') ||
            cleanUrl.includes('vilao.ai') ||
@@ -149,6 +151,31 @@ export class GeminiService {
            cleanUrl.includes('newapi') ||
            cleanUrl.includes('proxy') ||
            apiKey.startsWith('sk-');
+  }
+
+  isAnthropicMessagesEndpoint(apiKey: string, baseUrl: string): boolean {
+    const cleanUrl = (baseUrl || '').toLowerCase().trim();
+    if (cleanUrl.includes('openrouter.ai') || cleanUrl.endsWith('/chat/completions')) {
+      return false;
+    }
+    if (cleanUrl.endsWith('/messages') || cleanUrl.includes('anthropic.com')) {
+      return true;
+    }
+    if (!cleanUrl && apiKey.startsWith('sk-ant-')) {
+      return true;
+    }
+    return false;
+  }
+
+  getAnthropicEndpoint(baseUrl: string): string {
+    const clean = (baseUrl || 'https://api.anthropic.com/v1').trim().replace(/\/+$/, '');
+    if (clean.endsWith('/messages')) {
+      return clean;
+    }
+    if (clean.endsWith('/v1')) {
+      return `${clean}/messages`;
+    }
+    return `${clean}/v1/messages`;
   }
 
   getOpenAiEndpoint(baseUrl: string): string {
@@ -178,6 +205,10 @@ export class GeminiService {
     if (customModel) return customModel;
 
     const baseUrl = this.getUserBaseUrl().toLowerCase();
+    const apiKey = this.getUserApiKey();
+    if (baseUrl.includes('anthropic') || apiKey.startsWith('sk-ant-')) {
+      return 'claude-sonnet-4-5';
+    }
     if (baseUrl.includes('deepseek')) {
       return 'deepseek-chat';
     }
@@ -315,6 +346,69 @@ export class GeminiService {
       return { success: false, message: 'Vui lòng nhập API Key để kiểm tra.' };
     }
 
+    const isAnthropic = this.isAnthropicMessagesEndpoint(key, url);
+    if (isAnthropic) {
+      const targetUrl = this.getAnthropicEndpoint(url || 'https://api.anthropic.com/v1');
+      const targetModel = model || 'claude-sonnet-4-5';
+      try {
+        const startTime = Date.now();
+        const response = await fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': key,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true'
+          },
+          body: JSON.stringify({
+            model: targetModel,
+            max_tokens: 30,
+            messages: [{ role: 'user', content: 'Ping. Trả lời đúng từ "OK".' }]
+          })
+        });
+        const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
+        if (!response.ok) {
+          const errText = await response.text();
+          let msg = `HTTP ${response.status} (${response.statusText})`;
+          try {
+            const parsed = JSON.parse(errText);
+            if (parsed.error?.message) msg = parsed.error.message;
+            else if (parsed.message) msg = parsed.message;
+          } catch {
+            if (errText) msg += ` - ${errText.substring(0, 150)}`;
+          }
+          if (response.status === 401) {
+            return {
+              success: false,
+              message: `API Key Claude không hợp lệ hoặc đã hết hạn (HTTP 401). Vui lòng kiểm tra lại key hoặc endpoint bên thứ 3.`
+            };
+          }
+          if (response.status === 429) {
+            return {
+              success: false,
+              message: `Tài khoản Claude hết hạn ngạch hoặc bị giới hạn tốc độ (HTTP 429).`
+            };
+          }
+          return { success: false, message: `Lỗi kết nối Claude [${targetModel}]: ${msg}` };
+        }
+        const data = await response.json();
+        const replyBlock = Array.isArray(data.content)
+          ? data.content.find((b: { type?: string; text?: string }) => b.type === 'text')
+          : null;
+        const reply = replyBlock?.text || 'OK';
+        return {
+          success: true,
+          message: `Kết nối Claude thành công (${elapsed}s) [Mô hình: ${targetModel}]. Phản hồi: "${String(reply).trim().substring(0, 40)}"`
+        };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          success: false,
+          message: `Không thể kết nối đến Endpoint Claude (${targetUrl}): ${msg}. Vui lòng kiểm tra lại URL Endpoint, CORS và kết nối mạng.`
+        };
+      }
+    }
+
     const isOpenAi = this.isOpenAiCompatibleProxyWithArgs(key, url);
 
     if (isOpenAi) {
@@ -380,6 +474,7 @@ export class GeminiService {
         if (targetUrl.includes('deepseek')) providerName = 'DeepSeek AI';
         else if (targetUrl.includes('openai.com')) providerName = 'ChatGPT (OpenAI)';
         else if (targetUrl.includes('vilao.ai')) providerName = 'Vilao.ai';
+        else if (targetUrl.includes('anthropic') || targetModel.toLowerCase().includes('claude')) providerName = 'Claude (bên thứ 3)';
 
         return {
           success: true,
@@ -469,6 +564,135 @@ export class GeminiService {
     return `${base}\n${chunk}`;
   }
 
+  private async callAnthropicMessagesProxy(
+    apiKey: string,
+    baseUrl: string,
+    systemInstruction: string,
+    userContents: { type: string; text?: string; image_url?: { url: string } }[],
+    targetModel: string,
+    onProgress?: (msg: string) => void
+  ): Promise<string> {
+    const targetUrl = this.getAnthropicEndpoint(baseUrl || 'https://api.anthropic.com/v1');
+
+    const anthropicBlocks: Record<string, unknown>[] = [];
+    for (const part of userContents) {
+      if (part.type === 'image_url' && part.image_url?.url) {
+        const match = part.image_url.url.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) {
+          anthropicBlocks.push({
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: match[1],
+              data: match[2]
+            }
+          });
+        }
+      } else if (part.text) {
+        anthropicBlocks.push({ type: 'text', text: part.text });
+      }
+    }
+
+    const hasImages = anthropicBlocks.some(b => b['type'] === 'image');
+    const initialContent: unknown = hasImages
+      ? anthropicBlocks
+      : userContents.map(c => c.text || '').join('\n\n');
+
+    const messages: { role: 'user' | 'assistant'; content: unknown }[] = [
+      { role: 'user', content: initialContent }
+    ];
+
+    let accumulatedText = '';
+    const maxRounds = 8;
+
+    for (let round = 1; round <= maxRounds; round++) {
+      if (round > 1 && onProgress) {
+        onProgress(`Đang tự động viết tiếp phần còn lại với Claude (Đợt ${round})...`);
+      }
+
+      const payload: Record<string, unknown> = {
+        model: targetModel,
+        max_tokens: 16384,
+        temperature: 0.2,
+        system: systemInstruction,
+        messages
+      };
+
+      let response: Response;
+      try {
+        response = await fetch(targetUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true'
+          },
+          body: JSON.stringify(payload)
+        });
+      } catch (netErr: unknown) {
+        const msg = netErr instanceof Error ? netErr.message : String(netErr);
+        throw new Error(
+          `Không thể kết nối đến Endpoint Claude (${targetUrl}).\n` +
+          `Chi tiết lỗi: ${msg}.\n\n` +
+          `Nguyên nhân phổ biến:\n` +
+          `1. Sai URL Endpoint (kiểm tra lại /v1/messages hoặc đổi sang gateway OpenAI-compatible).\n` +
+          `2. Máy chủ bên thứ 3 chặn kết nối trình duyệt do thiếu cấu hình CORS.\n` +
+          `3. Dung lượng tài liệu vượt giới hạn của nhà cung cấp.`
+        );
+      }
+
+      if (!response.ok) {
+        const errText = await response.text();
+        let errMsg = `HTTP ${response.status} (${response.statusText})`;
+        try {
+          const parsed = JSON.parse(errText);
+          if (parsed.error?.message) errMsg = parsed.error.message;
+          else if (parsed.message) errMsg = parsed.message;
+        } catch {
+          if (errText) errMsg += ` - ${errText.substring(0, 200)}`;
+        }
+        if (response.status === 401) {
+          throw new Error(`Claude Lỗi [${targetModel}]: API Key không hợp lệ hoặc đã hết hạn (HTTP 401).`);
+        } else if (response.status === 404) {
+          throw new Error(`Claude Lỗi [${targetModel}]: Không tìm thấy endpoint hoặc mô hình '${targetModel}' (HTTP 404).`);
+        } else if (response.status === 429) {
+          throw new Error(`Claude Lỗi [${targetModel}]: Bị giới hạn tốc độ / Hết hạn ngạch (HTTP 429).`);
+        }
+        throw new Error(`Claude Lỗi [${targetModel}]: ${errMsg}`);
+      }
+
+      const data = await response.json();
+      const textBlocks = Array.isArray(data.content)
+        ? data.content.filter((b: { type?: string; text?: string }) => b.type === 'text' && typeof b.text === 'string')
+        : [];
+      const chunkString = textBlocks.map((b: { text: string }) => b.text).join('');
+      if (!chunkString && round === 1) {
+        throw new Error('Claude không trả về nội dung bản dịch.');
+      }
+
+      if (round === 1) {
+        accumulatedText = chunkString;
+      } else {
+        accumulatedText = this.mergeContinuationHtml(accumulatedText, chunkString);
+      }
+
+      const isTruncated = data.stop_reason === 'max_tokens' || this.isHtmlIncomplete(accumulatedText);
+      if (!isTruncated || round === maxRounds) {
+        break;
+      }
+
+      const snippetTail = chunkString.slice(-80).replace(/\n/g, ' ');
+      messages.push({ role: 'assistant', content: chunkString });
+      messages.push({
+        role: 'user',
+        content: `Tài liệu đang bị dừng giữa chừng do giới hạn token.\nVị trí dừng cuối cùng: "...${snippetTail}..."\nHãy viết tiếp chính xác từ vị trí trên cho đến hết toàn bộ tài liệu gốc. KHÔNG lặp lại phần đã viết.`
+      });
+    }
+
+    return accumulatedText;
+  }
+
   private async callOpenAiChatProxy(
     systemInstruction: string,
     userContents: { type: string; text?: string; image_url?: { url: string } }[],
@@ -481,8 +705,12 @@ export class GeminiService {
       throw new Error('Chưa cấu hình API Key. Vui lòng nhấn vào "Nhập API Key" để cấu hình.');
     }
 
-    const targetUrl = this.getOpenAiEndpoint(baseUrl || (apiKey.startsWith('sk-') && (baseUrl || '').includes('deepseek') ? 'https://api.deepseek.com/v1' : 'https://api.openai.com/v1'));
     const targetModel = this.mapModelForOpenAiProxy(modelName);
+    if (this.isAnthropicMessagesEndpoint(apiKey, baseUrl)) {
+      return this.callAnthropicMessagesProxy(apiKey, baseUrl, systemInstruction, userContents, targetModel, onProgress);
+    }
+
+    const targetUrl = this.getOpenAiEndpoint(baseUrl || (apiKey.startsWith('sk-') && (baseUrl || '').includes('deepseek') ? 'https://api.deepseek.com/v1' : 'https://api.openai.com/v1'));
     const isReasoner = this.isOpenAiReasoningModel(targetModel);
 
     // Format content cleanly: If userContents has no images, provide simple string to guarantee compatibility with all proxies

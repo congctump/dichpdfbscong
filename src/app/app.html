@@ -5,6 +5,7 @@
     [isProcessing]="isProcessing()"
     [selectedModel]="selectedModel()"
     [hasUserApiKey]="userApiKey() !== ''"
+    [userApiKey]="userApiKey()"
     [userBaseUrl]="userBaseUrl()"
     [userCustomModel]="userCustomModel()"
     [isAuthenticated]="isAuthenticated()"
@@ -13,12 +14,13 @@
     (modelChange)="selectedModel.set($event)"
     (openApiKeyModal)="openApiKeyModal()"
     (openOpenAiKeyModal)="openOpenAiKeyModal()"
+    (openClaudeKeyModal)="openClaudeKeyModal()"
     (openAuthModal)="openAuthModal()"
     (activateTranslateSkill)="activateTranslateSkill()">
   </app-header-controls>
 
   <main class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 py-6" [attr.inert]="showResetConfirm() || showHistoryModal() || authModalOpen() ? true : null">
-    @if (authReady() && !isAuthenticated() && !(userApiKey() && userBaseUrl().toLowerCase().includes('openai.com'))) {
+    @if (authReady() && !isUnlimitedAccess()) {
       <div class="mb-5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div class="text-xs sm:text-sm text-indigo-950 leading-relaxed">
           <span class="font-semibold">Chế độ khách (tối đa 3 trang):</span>

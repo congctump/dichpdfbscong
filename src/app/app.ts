@@ -169,6 +169,7 @@ export class App {
   userApiKey = this.translationState.userApiKey;
   userBaseUrl = this.translationState.userBaseUrl;
   userCustomModel = this.translationState.userCustomModel;
+  isUnlimitedAccess = this.translationState.isUnlimitedAccess;
   effectiveFileName = this.translationState.effectiveFileName;
   historyItems = this.translationState.historyItems;
   activeHistoryItemId = this.translationState.activeHistoryItemId;
@@ -369,6 +370,10 @@ export class App {
 
   openOpenAiKeyModal() {
     this.openApiKeyModal('openai');
+  }
+
+  openClaudeKeyModal() {
+    this.openApiKeyModal('claude');
   }
 
   closeApiKeyModal() {
