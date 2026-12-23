@@ -19,6 +19,7 @@ describe('Firestore security rules static audit', () => {
 
   it('enforces verified email identity and path ID hardening', () => {
     expect(rules).toContain('request.auth.token.email_verified == true');
+    expect(rules).not.toContain('isAppOwner()');
     expect(rules).toContain("id.matches('^[a-zA-Z0-9_\\\\-]+$')");
     expect(rules).toContain('isValidId(userId)');
     expect(rules).toContain('isValidId(translationId)');

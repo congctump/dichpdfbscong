@@ -9,6 +9,7 @@ import { PDFDocument } from 'pdf-lib';
 
 const PORT = Number(process.env['PORT'] || 3000);
 const API_ONLY = process.env['API_ONLY'] === '1';
+const IS_VERCEL = process.env['VERCEL'] === '1' || Boolean(process.env['VERCEL_ENV']);
 const GUEST_MAX_PAGES = 3;
 const GUEST_WINDOW_MS = 10 * 60 * 1000;
 const GUEST_MAX_REQUESTS_PER_WINDOW = 40;
@@ -30,6 +31,8 @@ function checkGuestRateLimit(req: Request): boolean {
 }
 
 function readFirebaseProjectId(): string | undefined {
+  const fromEnv = (process.env['FIREBASE_PROJECT_ID'] || '').trim();
+  if (fromEnv) return fromEnv;
   try {
     const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     if (!fs.existsSync(configPath)) return undefined;
@@ -509,7 +512,7 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
   }
 });
 
-if (!API_ONLY) {
+if (!API_ONLY && !IS_VERCEL) {
   const distDir = path.resolve(process.cwd(), 'dist', 'browser');
   const indexHtml = path.join(distDir, 'index.html');
 
@@ -529,6 +532,11 @@ if (!API_ONLY) {
   }
 }
 
-app.listen(PORT, API_ONLY ? '127.0.0.1' : '0.0.0.0', () => {
-  console.log(`Server listening on http://${API_ONLY ? '127.0.0.1' : '0.0.0.0'}:${PORT}`);
-});
+if (!IS_VERCEL) {
+  app.listen(PORT, API_ONLY ? '127.0.0.1' : '0.0.0.0', () => {
+    console.log(`Server listening on http://${API_ONLY ? '127.0.0.1' : '0.0.0.0'}:${PORT}`);
+  });
+}
+
+export { app };
+export default app;

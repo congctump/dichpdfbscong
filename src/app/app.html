@@ -209,9 +209,6 @@
     </div>
   </footer>
 
-  <!-- Toast Notifications -->
-  <app-toasts></app-toasts>
-
   <!-- History Modal -->
   @if (showHistoryModal()) {
     <app-history-modal
@@ -303,4 +300,7 @@
       (closeModal)="closeAuthModal()">
     </app-auth-modal>
   }
+
+  <!-- Toast Notifications -->
+  <app-toasts></app-toasts>
 </div>
