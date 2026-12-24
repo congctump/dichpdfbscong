@@ -677,7 +677,7 @@ export class EditorialPdfBuilderService {
     const { root, title } = this.cleanHtmlDocument(html, options.title);
     const docTitle = (options.title || title || 'Tài liệu biên tập').trim();
     pdfDoc.setTitle(this.sanitizePdfText(docTitle));
-    pdfDoc.setProducer('Sila AI Editorial PDF Engine');
+    pdfDoc.setProducer('Dịch PDF Engine');
 
     const imageCache = new Map<string, PDFImage | null>();
 

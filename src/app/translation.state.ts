@@ -1177,7 +1177,7 @@ ${styleContractBrief}`;
       <span style="display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; background: #e0e7ff; color: #4338ca; border-radius: 0.625rem; font-size: 1.125rem;">📊</span>
       <div>
         <h3 style="margin: 0; font-size: 1.15rem; font-weight: 700; color: #0f172a; letter-spacing: -0.01em;">BẢN TÓM TẮT NỘI DUNG TÀI LIỆU (EXECUTIVE SUMMARY)</h3>
-        <p style="margin: 0.2rem 0 0 0; font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em;">Được tạo tự động bởi AI Sila Translator</p>
+        <p style="margin: 0.2rem 0 0 0; font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em;">Được tạo tự động bởi Dịch PDF</p>
       </div>
     </div>
     <span style="font-size: 0.75rem; background: #ffffff; color: #475569; padding: 0.35rem 0.75rem; border-radius: 9999px; border: 1px solid #e2e8f0; font-weight: 500;">Tóm tắt học thuật</span>

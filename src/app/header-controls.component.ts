@@ -19,7 +19,7 @@ import { SearchBarComponent } from './search-bar.component';
             </div>
             <div>
               <h1 class="text-lg sm:text-xl font-bold font-display tracking-tight text-slate-900 leading-tight">
-                PDF silaTranslator
+                Dịch PDF
               </h1>
               <div class="flex flex-wrap items-center gap-1.5 mt-1">
                 <button 
